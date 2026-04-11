@@ -10,26 +10,52 @@ import {
 import { moviesAPI } from "@/lib/api";
 import { posterUrl, formatRuntime, formatCurrency, ratingColor } from "@/lib/utils";
 import type { MovieCompact } from "@/types/movie";
-
+// OOD Principle: Abstraction
+// We define a formal Model for our data to replace 'any'
+export interface MovieDetail {
+  id: number;
+  title: string;
+  poster_path: string;
+  release_date: string;
+  runtime: number;
+  vote_average: number;
+  vote_count: number;
+  popularity: number;
+  budget: number;
+  revenue: number;
+  genres: { id: number; name: string }[];
+}
 export default function ComparePage() {
   const [searchA, setSearchA] = useState("");
   const [searchB, setSearchB] = useState("");
   const [resultsA, setResultsA] = useState<MovieCompact[]>([]);
   const [resultsB, setResultsB] = useState<MovieCompact[]>([]);
-  const [movieA, setMovieA] = useState<any>(null);
-  const [movieB, setMovieB] = useState<any>(null);
+  const [movieA, setMovieA] = useState<MovieDetail | null>(null);
+  const [movieB, setMovieB] = useState<MovieDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [searchingA, setSearchingA] = useState(false);
   const [searchingB, setSearchingB] = useState(false);
 
-  async function searchMovies(query: string, side: "A" | "B") {
+ async function searchMovies(query: string, side: "A" | "B") {
+    // OOD Principle: SRP - Identify the responsibility (which side) first
+    const setSearching = side === "A" ? setSearchingA : setSearchingB;
+    const setResults = side === "A" ? setResultsA : setResultsB;
+
     if (query.length < 2) {
-      side === "A" ? setResultsA([]) : setResultsB([]);
+      setResults([]);
       return;
     }
-    side === "A" ? setSearchingA(true) : setSearchingB(true);
+
+    setSearching(true);
     try {
       const data = await moviesAPI.search(query);
+      setResults(data.results.slice(0, 5));
+    } catch (err) {
+      console.error("Search failed:", err);
+    } finally {
+      setSearching(false);
+    }
+  }
       side === "A" ? setResultsA(data.results.slice(0, 5)) : setResultsB(data.results.slice(0, 5));
     } catch { }
     finally {
