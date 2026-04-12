@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 import type {
   MovieCompact,
   MovieDetail,
@@ -8,9 +9,10 @@ import type {
   User,
   GenrePreference,
   WatchlistItem,
+  Review,
 } from "@/types/movie";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api";
 
 // Token Management
 
@@ -149,6 +151,16 @@ export const moviesAPI = {
   getSimilar: (movieId: number) =>
     apiFetch<MovieCompact[]>(`/movies/list/${movieId}/similar/`),
 
+// Built explicit Typescript parameter extraction hooks targeting `getReviews()` & `submitReview()
+  getReviews: (movieId: number) =>
+    apiFetch<PaginatedResponse<Review>>(`/movies/list/${movieId}/reviews/`),
+
+  submitReview: (movieId: number, rating: number, text: string) =>
+    apiFetch<Review>(`/movies/list/${movieId}/reviews/`, {
+      method: "POST",
+      body: JSON.stringify({ rating, text }),
+    }),
+
   getWikipedia: (movieId: number) =>
     apiFetch<{ summary: string; url: string }>(`/movies/list/${movieId}/wikipedia/`),
 
@@ -236,4 +248,23 @@ export const recommendationsAPI = {
     apiFetch(`/recommendations/watchlist/${id}/`, { method: "DELETE" }),
 
   getDashboard: () => apiFetch<any>("/recommendations/dashboard/"),
+
+  // Movie Share API added to the frontend
+  shareWatchlist: (userId: number) =>
+    apiFetch("/recommendations/shared-watchlists/share/", {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId }),
+    }),
+
+  getSharedWatchlists: () =>
+    apiFetch<any[]>("/recommendations/shared-watchlists/"),
+
+  getSharedWatchlistMovies: (ownerId: number) =>
+    apiFetch<WatchlistItem[]>(`/recommendations/shared-watchlists/${ownerId}/`),
+};
+
+// Users API
+export const usersAPI = {
+  searchUsers: (query: string) =>
+    apiFetch<User[]>(`/users/search/?q=${encodeURIComponent(query)}`),
 };
