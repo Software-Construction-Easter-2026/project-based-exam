@@ -11,7 +11,7 @@ import { moviesAPI } from "@/lib/api";
 import type { MovieCompact } from "@/types/movie";
 
 export default function HomePage() {
-  const [trending, setTrending] = useState<any>({});
+  const [trending, setTrending] = useState<MovieCompact[]>([]);
   const [nowPlaying, setNowPlaying] = useState<MovieCompact[]>([]);
   const [topRated, setTopRated] = useState<MovieCompact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,9 +25,15 @@ export default function HomePage() {
           moviesAPI.topRated(),
         ]);
 
-        if (trendRes.status === "fulfilled") setTrending(trendRes.value);
-        if (npRes.status === "fulfilled") setNowPlaying(npRes.value.results);
-        if (trRes.status === "fulfilled") setTopRated(trRes.value.results);
+        if (trendRes.status === "fulfilled") {
+          setTrending(Array.isArray(trendRes.value.results) ? trendRes.value.results : []);
+        }
+        if (npRes.status === "fulfilled") {
+          setNowPlaying(Array.isArray(npRes.value.results) ? npRes.value.results : []);
+        }
+        if (trRes.status === "fulfilled") {
+          setTopRated(Array.isArray(trRes.value.results) ? trRes.value.results : []);
+        }
       } catch (err) {
         console.error("Failed to fetch movies:", err);
       } finally {

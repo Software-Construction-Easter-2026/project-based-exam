@@ -42,8 +42,10 @@ npm run dev
 Create a `.env` file in the `backend/` directory:
 ```
 TMDB_API_KEY=your_tmdb_api_key_here
-DJANGO_SECRET_KEY=your_secret_key_here
+SECRET_KEY=your_secret_key_here
 DEBUG=True
+ALLOWED_HOSTS=127.0.0.1,localhost
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
 ```
 
 ## TMDB API
