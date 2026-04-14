@@ -1,7 +1,7 @@
 import logging
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 
@@ -17,17 +17,42 @@ logger = logging.getLogger(__name__)
 tmdb = TMDBService()
 sync_service = MovieSyncService()
 
-## Movie ViewSet
+## Movie ViewSets
 class MovieViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Movie.objects.prefetch_related("genres", "directors").all()
     permission_classes = [AllowAny]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ["genres__slug"]
 
-    def get_serializer_class(self):
-        if self.action == "retrieve":
-            return MovieDetailSerializer
-        return MovieCompactSerializer
+
+    #Redesigned the `@action` regex transitioning to `@action(detail=False, url_path=r"(?P<tmdb_id>\d+)/reviews")`.
+    @action(detail=False, methods=["get", "post"], url_path=r"(?P<tmdb_id>\d+)/reviews", permission_classes=[IsAuthenticatedOrReadOnly])
+    def reviews(self, request, tmdb_id=None):
+        try:
+            movie = Movie.objects.get(tmdb_id=tmdb_id)
+        except Movie.DoesNotExist:
+            if request.method == "GET":
+                return Response({"results": []})
+            else:
+                movie = sync_service.sync_movie(tmdb_id)
+                if not movie:
+                    return Response({"error": "Movie not found"}, status=status.HTTP_404_NOT_FOUND)
+                
+        if request.method == "POST":
+            serializer = ReviewSerializer(data=request.data)
+            if serializer.is_valid():
+                serializer.save(user=request.user, movie=movie)
+                return Response(serializer.data, status=status.HTTP_201_CREATED)
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+                   
+        reviews = movie.reviews.all().order_by("-created_at")
+        page = self.paginate_queryset(reviews)
+        if page is not None:
+            serializer = ReviewSerializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+            
+        serializer = ReviewSerializer(reviews, many=True)
+        return Response({"results": serializer.data})
 
     @action(detail=True, methods=["get"])
     def recommendations(self, request, pk=None):
@@ -59,7 +84,7 @@ class MovieViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(wiki_data)
 
 
-## Genre ViewSet
+## Genre ViewSets
 class GenreViewSet(viewsets.ReadOnlyModelViewSet):
     """Genres API."""
     queryset = Genre.objects.all()
@@ -74,7 +99,7 @@ class GenreViewSet(viewsets.ReadOnlyModelViewSet):
         page = int(request.query_params.get("page", 1))
         sort = request.query_params.get("sort", "popularity.desc")
 
-        # Try local DB first
+        # Try local Database first
         local_movies = Movie.objects.filter(genres=genre).order_by("-popularity")
         if local_movies.count() >= 20:
             paginator = self.paginate_queryset(local_movies)
@@ -93,7 +118,7 @@ class GenreViewSet(viewsets.ReadOnlyModelViewSet):
         })
 
 
-## Person ViewSet
+## Person ViewSets
 
 class PersonViewSet(viewsets.ReadOnlyModelViewSet):
     """People (directors, actors) API."""
@@ -122,7 +147,7 @@ class PersonViewSet(viewsets.ReadOnlyModelViewSet):
 
 ## standalone endpoints
 
-@api_view(["POST"])
+@api_view(["GET"]) #Changed `search_movies` endpoint method from POST to GET to fix 405 Method Not Allowed errors during search functionality.
 @permission_classes([AllowAny])
 def search_movies(request):
     query = request.query_params.get("q", "").strip()
@@ -147,7 +172,7 @@ def search_movies(request):
     })
 
 
-@api_view(["POST"])
+@api_view(["GET"]) #Changed `@api_view(["POST"])` to `@api_view(["GET"])` in `movies/views.py` for the `trending_movies` endpoint, fixing a `405 Method Not Allowed` bug when fetching trending movies.
 @permission_classes([AllowAny])
 def trending_movies(request):
     window = request.query_params.get("window", "week")
@@ -387,7 +412,7 @@ def discover_filtered(request):
     })
 
 
-## movie comparison
+## movie comparisons
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -409,23 +434,4 @@ def compare_movies(request):
 
     return Response({"movies": movies})
 
-
-@api_view(["GET"])
-@permission_classes([AllowAny])
-def compare_two_movies(request):
-    id_string = request.query_params.get("ids", "")
-    movie_ids = [int(i.strip()) for i in id_string.split(",") if i.strip().isdigit()]
-
-    if len(movie_ids) < 2:
-        return Response({"error": "Provide at least 2 TMDB IDs: ?ids=550,680"}, status=400)
-
-    movie_list = []
-    for tid in movie_ids[:2]:
-        result = tmdb.get_movie_details(tid)
-        if result and "id" in result:
-            movie_list.append(result)
-
-    if len(movie_list) < 2:
-        return Response({"error": "Could not fetch both movies"}, status=404)
-
-    return Response({"movies": movie_list})
+### Removed duplicate and unused compare_two_movies endpoint to keep code clean and follow SOLID principles
