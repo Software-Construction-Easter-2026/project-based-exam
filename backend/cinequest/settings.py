@@ -26,13 +26,14 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     "corsheaders",
     "django_filters",
-    "movie.apps.MoviesConfig",
+    "movies.apps.MoviesConfig",    # In the cinequest/settings.py file the movies app was misspelled as 'movie' instead of 'movies', led to 500 internal server error. Preventing the python manage.py migrate migration
     "recommendations.apps.RecommendationsConfig",
     "users.apps.UsersConfig",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware", # Added the missing corsheaders.middleware.CorsMiddleware to the MIDDLEWARE array to resolve production CORS blocking errors from the Next.js frontend.
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -103,7 +104,7 @@ SIMPLE_JWT = {
 }
 
 CORS_ALLOWED_ORIGINS = os.environ.get(
-    "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"
+    "CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
 ).split(",")
 CORS_ALLOW_CREDENTIALS = True
 
