@@ -1,15 +1,22 @@
 "use client";
+// MoodPage — lets users pick a mood and browse curated movies.
+// URL params: ?mood=<slug>&page=<n> — fully shareable and bookmarkable.
+
 
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Sparkles, Heart, Zap, Flame, Brain, Smile, Ghost,
-  Mountain, Baby, BookOpen, ArrowLeft, Loader2,
+  Sparkles, Heart, Zap, Brain, Smile, Ghost,
+  Mountain, Baby, BookOpen, Loader2, Link2, Check,
 } from "lucide-react";
 import MovieCard, { MovieCardSkeleton } from "@/components/MovieCard";
 import { moviesAPI } from "@/lib/api";
 import type { MovieCompact } from "@/types/movie";
+
+// MOODS defines all available mood categories with their display properties
+const MIN_PAGE = 1;
+const MAX_PAGES = 500;
 
 const MOODS = [
   { slug: "cozy-night", label: "Cozy Night In", icon: Heart, color: "from-pink-500/15 to-rose-600/15", iconColor: "text-pink-400", desc: "Warm & comforting" },
@@ -28,32 +35,52 @@ function MoodContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const activeMood = searchParams.get("mood") || "";
+  const page = Math.max(1, Number.parseInt(searchParams.get("page") || "1", 10) || 1);
 
   const [movies, setMovies] = useState<MovieCompact[]>([]);
   const [moodInfo, setMoodInfo] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+  const [copied, setCopied] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
     if (!activeMood) return;
-    fetchMoodMovies(activeMood, 1);
-  }, [activeMood]);
+    // Cancellation flag prevents state updates on unmounted component
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      setLoadError(false);
+      try {
+        const data = await moviesAPI.getMoodMovies(activeMood, page);
+        if (cancelled) return;
+        setMovies(data.results || []);
+        setMoodInfo(data.mood);
+        setTotalPages(data.total_pages || 1);
+      } catch (err) {
+        console.error(err);
+        if (!cancelled) {
+          setLoadError(true);
+          setMovies([]);
+          setMoodInfo(null);
+          setTotalPages(1);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeMood, page]);
 
-  async function fetchMoodMovies(slug: string, p: number) {
-    setLoading(true);
-    try {
-      const data = await moviesAPI.getMoodMovies(slug, p);
-      setMovies(data.results || []);
-      setMoodInfo(data.mood);
-      setTotalPages(data.total_pages || 1);
-      setPage(p);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }
+  // Updates the URL with the selected mood and page without triggering a full navigation
+  const setMoodPage = (p: number) => {
+    const safePage = Math.max(MIN_PAGE, p);
+    router.replace(`/mood?mood=${encodeURIComponent(activeMood)}&page=${p}`, {
+      scroll: false,
+    });
+  };
 
   return (
     <div className="pt-24 pb-20 px-6 md:px-10 lg:px-20 max-w-[1440px] mx-auto">
@@ -73,15 +100,15 @@ function MoodContent() {
         </p>
       </div>
 
-      {/* Mood grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-14">
+      {/* Mood grid — each card sets the active mood and resets to page 1 */}
+      <div aria-label="Mood selection grid" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-14">
         {MOODS.map((mood) => {
           const Icon = mood.icon;
           const isActive = activeMood === mood.slug;
           return (
             <button
               key={mood.slug}
-              onClick={() => router.push(`/mood?mood=${mood.slug}`)}
+              onClick={() => router.push(`/mood?mood=${mood.slug}&page=${MIN_PAGE}`)}
               className={`genre-card glass-card group relative overflow-hidden rounded-xl p-5 text-center transition-all duration-300 ${
                 isActive ? "ring-2 ring-gold/40 scale-[1.03]" : ""
               }`}
@@ -99,20 +126,52 @@ function MoodContent() {
         })}
       </div>
 
-      {/* Results */}
+      {/* Results section — only rendered when a mood is actively selected */}
       {activeMood && (
         <div>
+          {/* Error banner shown when mood movie fetch fails */}
+          {loadError && (
+            <div aria-live="polite" className="mb-8 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-100/90 text-center max-w-xl mx-auto">
+              Could not load movies for this mood. Try again or pick a different mood.
+            </div>
+          )}
           {moodInfo && (
-            <div className="flex items-center justify-between mb-8">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-8">
               <div>
                 <h2 className="text-2xl font-bold font-display">{moodInfo.label}</h2>
                 <p className="text-sm text-white/30 mt-0.5">{moodInfo.description}</p>
+                <p className="text-[11px] text-white/20 mt-2 font-mono">
+                  Shareable URL includes mood and page
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(window.location.href);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+                aria-label="Copy shareable mood link to clipboard"
+                title="Copy a shareable link to this mood and page"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl glass-card text-xs font-medium text-white/70 hover:text-white self-start"
+              >
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Link2 className="w-3.5 h-3.5" />
+                )}
+                {copied ? "Copied" : "Copy mood link"}
+              </button>
             </div>
           )}
 
+          {/* Show skeleton cards while mood movies are loading */}
           {loading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5">
+            <div role="status" aria-label="Loading movies" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5">
               {Array.from({ length: 18 }).map((_, i) => (
                 <MovieCardSkeleton key={i} />
               ))}
@@ -125,19 +184,24 @@ function MoodContent() {
                 ))}
               </div>
 
+              {/* Pagination — only shown when there are multiple pages of results */}
               {totalPages > 1 && (
-                <div className="flex items-center justify-center gap-3 mt-12">
+                <div aria-label="Pagination controls" className="flex items-center justify-center gap-3 mt-12">
                   <button
-                    onClick={() => fetchMoodMovies(activeMood, page - 1)}
+                    type="button"
+                    onClick={() => setMoodPage(page - 1)}
                     disabled={page <= 1}
+                    aria-label="Go to previous page"
                     className="px-5 py-2.5 rounded-xl glass-card text-sm font-medium disabled:opacity-20"
                   >
                     Previous
                   </button>
-                  <span className="text-sm text-white/30 font-mono px-4">{page} / {Math.min(totalPages, 500)}</span>
+                  <span aria-current="page" className="text-sm text-white/30 font-mono px-4">{page} / {Math.min(totalPages, MAX_PAGES)}</span>
                   <button
-                    onClick={() => fetchMoodMovies(activeMood, page + 1)}
+                    type="button"
+                    onClick={() => setMoodPage(page + 1)}
                     disabled={page >= totalPages}
+                    aria-label="Go to next page"
                     className="px-5 py-2.5 rounded-xl glass-card text-sm font-medium disabled:opacity-20"
                   >
                     Next
@@ -149,10 +213,10 @@ function MoodContent() {
         </div>
       )}
 
-      {/* Empty state */}
+      {/* Empty state — shown when no mood has been selected yet */}
       {!activeMood && (
         <div className="text-center py-10 text-white/20">
-          <Sparkles className="w-10 h-10 mx-auto mb-3 opacity-30" />
+          <Sparkles aria-hidden="true" className="w-10 h-10 mx-auto mb-3 opacity-30" />
           <p>Select a mood above to discover movies</p>
         </div>
       )}
