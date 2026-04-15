@@ -11,7 +11,9 @@ import {
 } from "lucide-react";
 import MovieCarousel from "@/components/MovieCarousel";
 import MovieCard from "@/components/MovieCard";
-import { moviesAPI } from "@/lib/api";
+import ReviewSection from "@/components/ReviewSection";
+import { useAuth } from "@/lib/AuthContext";
+import { moviesAPI, recommendationsAPI } from "@/lib/api";
 import {
   posterUrl, backdropUrl, formatRuntime, formatCurrency,
   formatDate, ratingColor,
@@ -49,6 +51,7 @@ function saveWatchlist(movies: any[]) {
 export default function MovieDetailPage() {
   const params = useParams();
   const tmdbId = Number(params.id);
+  const { isAuthenticated } = useAuth(); // Authentication Context
 
   const [movie, setMovie] = useState<any>(null);
   const [recommendations, setRecommendations] = useState<MovieCompact[]>([]);
@@ -83,15 +86,13 @@ export default function MovieDetailPage() {
       try {
         const data = await moviesAPI.getDetail(tmdbId);
         setMovie(data);
-        const recData = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/movies/tmdb/${tmdbId}/`
-        ).then(r => r.json());
 
-        const recs = recData?.recommendations?.results || [];
+
+        const recs = data?.recommendations?.results || [];
         setRecommendations(recs.slice(0, 15));
 
         // Similar movies
-        const similar = recData?.similar?.results || [];
+        const similar = data?.similar?.results || [];
         setSimilarMovies(similar.slice(0, 15));
 
         // "Because you liked" - get recs from liked movies
@@ -195,6 +196,8 @@ export default function MovieDetailPage() {
     return (
       <div className="pt-24 pb-20">
         <div className="h-[60vh] skeleton" />
+        
+        //
         <div className="max-w-6xl mx-auto px-6 md:px-10 -mt-40 relative z-10 space-y-6">
           <div className="skeleton h-10 w-2/3 rounded-lg" />
           <div className="skeleton h-6 w-1/3 rounded-lg" />
