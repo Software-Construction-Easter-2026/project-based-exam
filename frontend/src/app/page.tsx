@@ -10,8 +10,12 @@ import MoodTeaser from "@/components/MoodTeaser";
 import { moviesAPI } from "@/lib/api";
 import type { MovieCompact } from "@/types/movie";
 
+function SectionDivider() {
+  return <div className="section-divider mx-6 md:mx-10 lg:mx-20" />;
+}
+
 export default function HomePage() {
-  const [trending, setTrending] = useState<any>({});
+  const [trending, setTrending] = useState<MovieCompact[]>([]);
   const [nowPlaying, setNowPlaying] = useState<MovieCompact[]>([]);
   const [topRated, setTopRated] = useState<MovieCompact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,15 +23,15 @@ export default function HomePage() {
   useEffect(() => {
     async function fetchData() {
       try {
-        const [trendRes, npRes, trRes] = await Promise.allSettled([
+        const [trendingRes, nowPlayingRes, topRatedRes] = await Promise.allSettled([
           moviesAPI.trending(),
           moviesAPI.nowPlaying(),
           moviesAPI.topRated(),
         ]);
 
-        if (trendRes.status === "fulfilled") setTrending(trendRes.value);
-        if (npRes.status === "fulfilled") setNowPlaying(npRes.value.results);
-        if (trRes.status === "fulfilled") setTopRated(trRes.value.results);
+        if (trendingRes.status === "fulfilled") setTrending(trendingRes.value.results || []);
+        if (nowPlayingRes.status === "fulfilled") setNowPlaying(nowPlayingRes.value.results || []);
+        if (topRatedRes.status === "fulfilled") setTopRated(topRatedRes.value.results || []);
       } catch (err) {
         console.error("Failed to fetch movies:", err);
       } finally {
@@ -41,9 +45,8 @@ export default function HomePage() {
     <div className="relative">
       <HeroSection movies={trending} />
 
-      <div className="relative z-10 -mt-28 space-y-20 pb-24">
+      <div className="relative z-10 pt-8 sm:pt-10 lg:pt-12 space-y-20 pb-24">
 
-        {/* Trending this week */}
         <MovieCarousel
           title="Trending This Week"
           subtitle="The most talked about movies right now"
@@ -53,9 +56,8 @@ export default function HomePage() {
           href="/search?sort=trending"
         />
 
-        <div className="section-divider mx-6 md:mx-10 lg:mx-20" />
+        <SectionDivider />
 
-        {/* Genre grid */}
         <section className="px-6 md:px-10 lg:px-20">
           <div className="flex items-center gap-4 mb-8">
             <div className="w-9 h-9 rounded-lg bg-white/[0.04] border border-white/[0.06] flex items-center justify-center">
@@ -73,19 +75,16 @@ export default function HomePage() {
           <GenreGrid />
         </section>
 
-        <div className="section-divider mx-6 md:mx-10 lg:mx-20" />
+        <SectionDivider />
 
-        {/* Mood picker teaser */}
         <MoodTeaser />
 
-        <div className="section-divider mx-6 md:mx-10 lg:mx-20" />
+        <SectionDivider />
 
-        {/* Personalized recommendations */}
         <PersonalizedSection movies={topRated} />
 
-        <div className="section-divider mx-6 md:mx-10 lg:mx-20" />
+        <SectionDivider />
 
-        {/* Now in theatres */}
         <MovieCarousel
           title="Now in Theatres"
           subtitle="Currently showing on the big screen"
@@ -97,7 +96,6 @@ export default function HomePage() {
 
         <div className="section-divider mx-6 md:mx-10 lg:mx-20" />
 
-        {/* Top rated */}
         <MovieCarousel
           title="Highest Rated of All Time"
           subtitle="The greatest films ever made, by audience score"

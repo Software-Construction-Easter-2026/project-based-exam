@@ -13,12 +13,88 @@ interface HeroSectionProps {
 
 const SLIDE_DURATION = 3000; 
 
+interface ThumbnailNavProps {
+  movies: MovieCompact[];
+  activeIndex: number;
+  onSelect: (index: number) => void;
+}
+
+function ThumbnailNav({ movies, activeIndex, onSelect }: ThumbnailNavProps) {
+  return (
+    <div className="hidden xl:flex absolute right-10 bottom-32 z-20 gap-3">
+      {movies.slice(0, 5).map((movieItem, index) => {
+        const pUrl = posterUrl(movieItem.poster_url || (movieItem as any).poster_path, "w185");
+        return (
+          <button
+            key={movieItem.id || movieItem.tmdb_id}
+            onClick={() => onSelect(index)}
+            className={`relative w-[60px] h-[90px] rounded-lg overflow-hidden transition-all duration-400 ${
+              index === activeIndex
+                ? "ring-2 ring-gold/60 scale-110 shadow-lg shadow-gold/10"
+                : "opacity-40 hover:opacity-70 scale-100"
+            }`}
+          >
+            <Image
+              src={pUrl}
+              alt={movieItem.title}
+              fill
+              className="object-cover"
+              unoptimized
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+interface SlideIndicatorsProps {
+  movies: MovieCompact[];
+  activeIndex: number;
+  progressKey: number;
+  isPaused: boolean;
+  slideDuration: number;
+  onSelect: (index: number) => void;
+}
+
+function SlideIndicators({ movies, activeIndex, progressKey, isPaused, slideDuration, onSelect }: SlideIndicatorsProps) {
+  return (
+    <div className="absolute bottom-20 left-6 md:left-10 lg:left-20 z-20 flex items-center gap-2">
+      {movies.map((movieItem, index) => (
+        <button
+          key={movieItem.id || movieItem.tmdb_id}
+          onClick={() => onSelect(index)}
+          className="group relative"
+        >
+          <div className={`h-[3px] rounded-full transition-all duration-300 ${
+            index === activeIndex ? "w-10 bg-gold" : "w-5 bg-white/15 hover:bg-white/25"
+          }`}>
+            {index === activeIndex && (
+              <div
+                key={progressKey}
+                className="hero-progress-fill"
+                style={{
+                  animationDuration: `${slideDuration}ms`,
+                  animationPlayState: isPaused ? "paused" : "running",
+                }}
+              />
+            )}
+          </div>
+        </button>
+      ))}
+      <span className="ml-3 text-[11px] text-white/20 font-mono tabular-nums">
+        {String(activeIndex + 1).padStart(2, "0")} / {String(movies.length).padStart(2, "0")}
+      </span>
+    </div>
+  );
+}
+
 export default function HeroSection({ movies }: HeroSectionProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [progressKey, setProgressKey] = useState(0);
 
-  const heroMovies = movies.slice(0, 6);
+  const heroMovies = Array.isArray(movies) ? movies.slice(0, 6) : [];
 
   const goTo = useCallback(
     (index: number) => {
@@ -45,7 +121,7 @@ export default function HeroSection({ movies }: HeroSectionProps) {
 
   if (!heroMovies.length) {
     return (
-      <div className="h-[90vh] flex items-center justify-center relative overflow-hidden">
+      <div className="min-h-[70vh] sm:min-h-[80vh] flex items-center justify-center relative overflow-hidden">
         <div className="absolute inset-0 bg-gradient-to-br from-surface-1 to-surface-0" />
         <div className="relative text-center space-y-5 animate-slide-up">
           <h1 className="text-6xl md:text-8xl font-bold font-display">
@@ -64,25 +140,25 @@ export default function HeroSection({ movies }: HeroSectionProps) {
 
   return (
     <div
-      className="relative h-[92vh] overflow-hidden"
+      className="relative isolate z-20 mb-8 sm:mb-10 lg:mb-12 min-h-[70vh] sm:min-h-[80vh] lg:h-[92vh] overflow-hidden"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      {heroMovies.map((m, i) => {
-        const bg = backdropUrl((m as any).backdrop_url || m.poster_url);
+      {heroMovies.map((movieItem, index) => {
+        const bg = backdropUrl((movieItem as any).backdrop_url || movieItem.poster_url);
         return (
           <div
-            key={m.id || m.tmdb_id}
+            key={movieItem.id || movieItem.tmdb_id}
             className="absolute inset-0 transition-opacity duration-[1200ms] ease-in-out"
-            style={{ opacity: i === activeIndex ? 1 : 0 }}
+            style={{ opacity: index === activeIndex ? 1 : 0 }}
           >
             {bg && (
               <Image
                 src={bg}
-                alt={m.title}
+                alt={movieItem.title}
                 fill
                 className="object-cover object-top"
-                priority={i === 0}
+                priority={index === 0}
                 unoptimized
               />
             )}
@@ -90,13 +166,11 @@ export default function HeroSection({ movies }: HeroSectionProps) {
         );
       })}
 
-      {/* Gradient overlays */}
       <div className="hero-gradient absolute inset-0" />
       <div className="hero-side-gradient absolute inset-0" />
 
       <div className="absolute bottom-0 left-0 right-0 px-6 md:px-10 lg:px-20 pb-36 z-10">
         <div key={activeIndex} className="max-w-2xl animate-slide-up">
-          {/* Top line */}
           <div className="flex items-center gap-3 mb-4">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gold/10 border border-gold/20 text-[11px] font-semibold uppercase tracking-widest text-gold">
               <span className="w-1.5 h-1.5 rounded-full bg-gold animate-pulse" />
@@ -113,31 +187,27 @@ export default function HeroSection({ movies }: HeroSectionProps) {
             )}
           </div>
 
-          {/* Title */}
           <h1 className="text-4xl md:text-6xl lg:text-7xl font-bold font-display leading-[1.05] mb-5 text-white drop-shadow-2xl">
             {movie.title}
           </h1>
 
-          {/* Overview */}
           <p className="text-base md:text-lg text-white/50 line-clamp-2 mb-6 max-w-xl leading-relaxed">
             {movie.overview}
           </p>
 
-          {/* Genres */}
           {movie.genres && movie.genres.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-7">
-              {movie.genres.slice(0, 4).map((g: any) => (
+              {movie.genres.slice(0, 4).map((genre: any) => (
                 <span
-                  key={g.id || g.tmdb_id || g.name}
+                  key={genre.id || genre.tmdb_id || genre.name}
                   className="px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-white/60 uppercase tracking-wider"
                 >
-                  {g.name}
+                  {genre.name}
                 </span>
               ))}
             </div>
           )}
 
-          {/* CTA buttons */}
           <div className="flex items-center gap-3">
             <Link
               href={`/movie/${movie.tmdb_id || movie.id}`}
@@ -157,7 +227,6 @@ export default function HeroSection({ movies }: HeroSectionProps) {
         </div>
       </div>
 
-      {/* Navigation arrows  */}
       <button
         onClick={goPrev}
         className="absolute left-4 md:left-8 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full glass flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity duration-300 group"
@@ -171,60 +240,20 @@ export default function HeroSection({ movies }: HeroSectionProps) {
         <ChevronRight className="w-5 h-5 text-white/60 group-hover:text-gold transition-colors" />
       </button>
 
-      {/* Slide indicators */}
-      <div className="absolute bottom-20 left-6 md:left-10 lg:left-20 z-20 flex items-center gap-2">
-        {heroMovies.map((m, i) => (
-          <button
-            key={m.id || m.tmdb_id}
-            onClick={() => goTo(i)}
-            className="group relative"
-          >
-            <div className={`h-[3px] rounded-full transition-all duration-300 ${
-              i === activeIndex ? "w-10 bg-gold" : "w-5 bg-white/15 hover:bg-white/25"
-            }`}>
-              {i === activeIndex && (
-                <div
-                  key={progressKey}
-                  className="hero-progress-fill"
-                  style={{
-                    animationDuration: `${SLIDE_DURATION}ms`,
-                    animationPlayState: isPaused ? "paused" : "running",
-                  }}
-                />
-              )}
-            </div>
-          </button>
-        ))}
-        <span className="ml-3 text-[11px] text-white/20 font-mono tabular-nums">
-          {String(activeIndex + 1).padStart(2, "0")} / {String(heroMovies.length).padStart(2, "0")}
-        </span>
-      </div>
+      <SlideIndicators
+        movies={heroMovies}
+        activeIndex={activeIndex}
+        progressKey={progressKey}
+        isPaused={isPaused}
+        slideDuration={SLIDE_DURATION}
+        onSelect={goTo}
+      />
 
-      
-      <div className="hidden xl:flex absolute right-10 bottom-32 z-20 gap-3">
-        {heroMovies.slice(0, 5).map((m, i) => {
-          const pUrl = posterUrl(m.poster_url || (m as any).poster_path, "w185");
-          return (
-            <button
-              key={m.id || m.tmdb_id}
-              onClick={() => goTo(i)}
-              className={`relative w-[60px] h-[90px] rounded-lg overflow-hidden transition-all duration-400 ${
-                i === activeIndex
-                  ? "ring-2 ring-gold/60 scale-110 shadow-lg shadow-gold/10"
-                  : "opacity-40 hover:opacity-70 scale-100"
-              }`}
-            >
-              <Image
-                src={pUrl}
-                alt={m.title}
-                fill
-                className="object-cover"
-                unoptimized
-              />
-            </button>
-          );
-        })}
-      </div>
+      <ThumbnailNav 
+        movies={heroMovies} 
+        activeIndex={activeIndex} 
+        onSelect={goTo} 
+      />
     </div>
   );
 }
