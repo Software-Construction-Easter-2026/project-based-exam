@@ -122,7 +122,7 @@ class PersonViewSet(viewsets.ReadOnlyModelViewSet):
 
 ## standalone endpoints
 
-@api_view(["POST"])
+@api_view(["GET"])
 @permission_classes([AllowAny])
 def search_movies(request):
     query = request.query_params.get("q", "").strip()
@@ -147,7 +147,7 @@ def search_movies(request):
     })
 
 
-@api_view(["POST"])
+@api_view(["GET"])
 @permission_classes([AllowAny])
 def trending_movies(request):
     window = request.query_params.get("window", "week")
@@ -409,23 +409,21 @@ def compare_movies(request):
 
     return Response({"movies": movies})
 
+from .services.time_machine import TimeMachineService
+
+tm_service = TimeMachineService()
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
-def compare_two_movies(request):
-    id_string = request.query_params.get("ids", "")
-    movie_ids = [int(i.strip()) for i in id_string.split(",") if i.strip().isdigit()]
-
-    if len(movie_ids) < 2:
-        return Response({"error": "Provide at least 2 TMDB IDs: ?ids=550,680"}, status=400)
-
-    movie_list = []
-    for tid in movie_ids[:2]:
-        result = tmdb.get_movie_details(tid)
-        if result and "id" in result:
-            movie_list.append(result)
-
-    if len(movie_list) < 2:
-        return Response({"error": "Could not fetch both movies"}, status=404)
-
-    return Response({"movies": movie_list})
+def time_machine(request):
+    """GET /api/movies/time-machine/ → year capsule."""
+    year_str = request.query_params.get("year", "")
+    if not year_str.isdigit():
+        return Response({"error": "Provide a valid year: ?year=1994"}, status=400)
+    
+    year = int(year_str)
+    if year < 1888 or year > 2030:
+        return Response({"error": "Year out of range"}, status=400)
+    
+    data = tm_service.get_year_capsule(year)
+    return Response(data)
