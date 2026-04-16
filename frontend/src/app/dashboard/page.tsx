@@ -4,15 +4,23 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   BarChart3, Heart, ThumbsDown, Eye, Bookmark, Star,
-  TrendingUp, Clock, LogIn, Sparkles, Film
+  TrendingUp, Clock, LogIn, Sparkles, Film, CheckCircle
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
-import { recommendationsAPI } from "@/lib/api";
+import { recommendationsAPI, genresAPI } from "@/lib/api";
+import MovieCarousel from "@/components/MovieCarousel";
+import WrappedSlideshow from "@/components/WrappedSlideshow";
+import type { 
+  DashboardStats, DashboardSummary, GenreDistribution, 
+  PreferenceScore, ActivityEntry, UserInteraction, MovieCompact,
+  WatchlistItem
+} from "@/types/movie";
 
 export default function DashboardPage() {
   const { user, isAuthenticated, loading: authLoading } = useAuth();
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [showWrapped, setShowWrapped] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -25,6 +33,25 @@ export default function DashboardPage() {
   async function fetchDashboard() {
     try {
       const data = await recommendationsAPI.getDashboard();
+      // If genre names are placeholders like "Genre 878", try to replace with real names from genres endpoint
+      try {
+        const genres = await genresAPI.list();
+        const genreMap = new Map(genres.map(g => [g.tmdb_id, g.name]));
+        data.genre_distribution = data.genre_distribution.map((gd: any) => ({
+          ...gd,
+          tmdb_id: typeof gd.tmdb_id === 'string' ? parseInt(gd.tmdb_id, 10) : gd.tmdb_id,
+          name: genreMap.get(typeof gd.tmdb_id === 'string' ? parseInt(gd.tmdb_id, 10) : gd.tmdb_id) || gd.name,
+        }));
+        if (data.wrapped?.top_genres) {
+          data.wrapped.top_genres = data.wrapped.top_genres.map((gd: any) => ({
+            ...gd,
+            tmdb_id: typeof gd.tmdb_id === 'string' ? parseInt(gd.tmdb_id, 10) : gd.tmdb_id,
+            name: genreMap.get(typeof gd.tmdb_id === 'string' ? parseInt(gd.tmdb_id, 10) : gd.tmdb_id) || gd.name,
+          }));
+        }
+      } catch (err) {
+        // ignore genre fetch failures
+      }
       setStats(data);
     } catch (err) {
       console.error("Dashboard error:", err);
@@ -73,13 +100,25 @@ export default function DashboardPage() {
     );
   }
 
-  const summary = stats?.summary || {};
-  const genreDist = stats?.genre_distribution || [];
-  const prefScores = stats?.preference_scores || [];
-  const timeline = stats?.activity_timeline || [];
-  const recent = stats?.recent_activity || [];
-  const maxGenreCount = Math.max(...genreDist.map((g: any) => g.count), 1);
-  const maxPrefWeight = Math.max(...prefScores.map((p: any) => p.weight), 1);
+  const summary: DashboardSummary = stats?.summary || {
+    total_interactions: 0,
+    likes: 0,
+    dislikes: 0,
+    watched: 0,
+    searches: 0,
+    watchlist_total: 0,
+    watchlist_watched: 0,
+    average_rating: null,
+  };
+  const genreDist: GenreDistribution[] = stats?.genre_distribution || [];
+  const prefScores: PreferenceScore[] = stats?.preference_scores || [];
+  const timeline: ActivityEntry[] = stats?.activity_timeline || [];
+  const recent: UserInteraction[] = stats?.recent_activity || [];
+  const maxGenreCount = Math.max(...genreDist.map((g) => g.count), 1);
+  const maxPrefWeight = Math.max(...prefScores.map((p) => p.weight), 1);
+
+  // Ensure genre names are strings (sometimes backend returns ids)
+  const normalizedGenreDist = genreDist.map(g => ({ ...g, name: typeof g.name === 'number' ? String(g.name) : g.name }));
 
   const statCards = [
     { label: "Liked", value: summary.likes || 0, icon: Heart, color: "text-emerald-400", bg: "from-emerald-500/10 to-emerald-600/5" },
@@ -88,25 +127,83 @@ export default function DashboardPage() {
     { label: "Watchlist", value: summary.watchlist_total || 0, icon: Bookmark, color: "text-gold", bg: "from-gold/10 to-amber-600/5" },
   ];
 
+  // Map interactions to MovieCompact for carousels
+  const mapToMovieCompact = (items: UserInteraction[]): MovieCompact[] => {
+    return items.map(item => ({
+      id: item.id,
+      tmdb_id: item.movie_tmdb_id,
+      title: item.movie_title,
+      poster_url: item.poster_url,
+      poster_url_small: item.poster_url,
+      vote_average: 0,
+      vote_count: 0,
+      popularity: 0,
+      overview: "",
+      release_date: "",
+      year: null,
+      genres: [],
+      runtime: null,
+      genre_ids: item.genre_ids
+    }));
+  };
+
+  const mapWatchlistToMovieCompact = (items: WatchlistItem[]): MovieCompact[] => {
+    return items.map(item => ({
+      id: item.id,
+      tmdb_id: item.movie_tmdb_id,
+      title: item.movie_title,
+      poster_url: (item as any).poster_url || (item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : null),
+      poster_url_small: (item as any).poster_url || (item.poster_path ? `https://image.tmdb.org/t/p/w185${item.poster_path}` : null),
+      vote_average: 0,
+      vote_count: 0,
+      popularity: 0,
+      overview: "",
+      release_date: "",
+      year: null,
+      genres: [],
+      runtime: null
+    }));
+  };
+
+  const likedMovies = mapToMovieCompact(stats?.liked_movies || []);
+  const watchedMovies = mapToMovieCompact(stats?.watched_movies || []);
+  const dislikedMovies = mapToMovieCompact(stats?.disliked_movies || []);
+  const watchlistMovies = mapWatchlistToMovieCompact(stats?.watchlist_items || []);
+
   return (
-    <div className="pt-24 pb-20 px-6 md:px-10 lg:px-20 max-w-[1440px] mx-auto">
+    <div className="pt-24 pb-20 max-w-[1440px] mx-auto">
       {/* Header */}
-      <div className="flex items-center gap-4 mb-10">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gold to-gold-dim flex items-center justify-center shadow-lg shadow-gold/10">
-          <BarChart3 className="w-5 h-5 text-surface-0" />
+      <div className="px-6 md:px-10 lg:px-20 flex items-center justify-between gap-4 mb-10">
+        <div className="flex items-center gap-4">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-gold to-gold-dim flex items-center justify-center shadow-lg shadow-gold/10">
+            <BarChart3 className="w-5 h-5 text-surface-0" />
+          </div>
+          <div>
+            <h1 className="text-3xl font-bold font-display">
+              Your <span className="text-gold italic">Dashboard</span>
+            </h1>
+            <p className="text-sm text-white/30">
+              Welcome back, {user?.username}. Here&apos;s your movie journey.
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-3xl font-bold font-display">
-            Your <span className="text-gold italic">Dashboard</span>
-          </h1>
-          <p className="text-sm text-white/30">
-            Welcome back, {user?.username}. Here&apos;s your movie journey.
-          </p>
+
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setShowWrapped(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-gold to-gold-dim text-surface-0 font-semibold text-sm"
+          >
+            <Sparkles className="w-4 h-4" />
+            Your Wrapped
+          </button>
         </div>
       </div>
 
+      {/* Wrapped slideshow component */}
+      <WrappedSlideshow isOpen={showWrapped} onClose={() => setShowWrapped(false)} wrapped={stats?.wrapped} />
+
       {/* Statistics cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
+      <div className="px-6 md:px-10 lg:px-20 grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
         {statCards.map(({ label, value, icon: Icon, color, bg }) => (
           <div key={label} className="glass-card rounded-xl p-5 relative overflow-hidden">
             <div className={`absolute inset-0 bg-gradient-to-br ${bg}`} />
@@ -119,20 +216,89 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
+      {/* Watchlist Detailed Stats */}
+      {summary.watchlist_total > 0 && (
+        <div className="px-6 md:px-10 lg:px-20 mb-10">
+          <div className="glass-card rounded-xl p-4 flex items-center justify-between border-l-4 border-gold">
+            <div className="flex items-center gap-3">
+              <CheckCircle className="w-5 h-5 text-gold" />
+              <div>
+                <p className="text-sm font-semibold">Watchlist Progress</p>
+                <p className="text-xs text-white/30">You&apos;ve watched {summary.watchlist_watched} out of {summary.watchlist_total} saved movies.</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="w-32 h-2 bg-white/5 rounded-full overflow-hidden">
+                <div 
+                  className="h-full bg-gold transition-all duration-1000" 
+                  style={{ width: `${(summary.watchlist_watched / summary.watchlist_total) * 100}%` }}
+                />
+              </div>
+              <span className="text-sm font-mono text-gold font-bold">
+                {Math.round((summary.watchlist_watched / summary.watchlist_total) * 100)}%
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Movie Carousels */}
+      <div className="space-y-12 mb-16">
+        {watchlistMovies.length > 0 && (
+          <MovieCarousel 
+            title="Your Watchlist" 
+            subtitle="Movies you've saved to watch later"
+            icon={<Bookmark className="w-4 h-4 text-gold" />}
+            movies={watchlistMovies}
+          />
+        )}
+
+        {likedMovies.length > 0 && (
+          <MovieCarousel 
+            title="Liked Movies" 
+            subtitle="Your all-time favorites"
+            icon={<Heart className="w-4 h-4 text-emerald-400" />}
+            movies={likedMovies}
+          />
+        )}
+
+        {watchedMovies.length > 0 && (
+          <MovieCarousel 
+            title="Recently Watched" 
+            subtitle="Movies you've already seen"
+            icon={<Eye className="w-4 h-4 text-blue-400" />}
+            movies={watchedMovies}
+          />
+        )}
+
+
+      </div>
+
+      <div className="px-6 md:px-10 lg:px-20 grid grid-cols-1 lg:grid-cols-2 gap-6 mb-10">
         {/* Genre distribution */}
         <div className="glass-card rounded-xl p-6">
           <div className="flex items-center gap-2 mb-5">
             <Film className="w-4 h-4 text-gold" />
             <h2 className="text-lg font-bold font-display">Genre Distribution</h2>
+            <div className="ml-4 flex items-center gap-2 text-xs text-white/40">
+              <span>Movies/day</span>
+              <div className="h-4 w-24 flex items-end gap-1">
+                {timeline.slice(-7).map((d: any, idx: number) => {
+                  const max = Math.max(...timeline.map((t: any) => t.count), 1);
+                  return (
+                    <div key={idx} className="w-3 bg-white/10 rounded-t" style={{height: `${(d.count/max)*100}%`}} />
+                  );
+                })}
+              </div>
+            </div>
           </div>
           {genreDist.length > 0 ? (
             <div className="space-y-3">
               {genreDist.slice(0, 8).map((genre: any) => (
                 <div key={genre.name} className="flex items-center gap-3">
-                  <span className="text-[12px] text-white/50 w-24 text-right flex-shrink-0 truncate">
+                  <a href={`/genre/${genre.slug || String(genre.name).toLowerCase().replace(/\s+/g, '-')}${genre.tmdb_id ? `?id=${genre.tmdb_id}` : ''}`} className="text-[12px] text-white/50 w-24 text-right flex-shrink-0 truncate hover:underline">
                     {genre.name}
-                  </span>
+                  </a>
                   <div className="flex-1 h-6 bg-surface-3 rounded-lg overflow-hidden">
                     <div
                       className="h-full rounded-lg bg-gradient-to-r from-gold/60 to-gold/30 transition-all duration-700"
@@ -150,116 +316,56 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Preference scores */}
-        <div className="glass-card rounded-xl p-6">
-          <div className="flex items-center gap-2 mb-5">
-            <TrendingUp className="w-4 h-4 text-gold" />
-            <h2 className="text-lg font-bold font-display">Preference Scores</h2>
-          </div>
-          {prefScores.length > 0 ? (
-            <div className="space-y-3">
-              {prefScores.slice(0, 8).map((pref: any) => (
-                <div key={pref.name} className="flex items-center gap-3">
-                  <span className="text-[12px] text-white/50 w-24 text-right flex-shrink-0 truncate">
-                    {pref.name}
-                  </span>
-                  <div className="flex-1 h-6 bg-surface-3 rounded-lg overflow-hidden">
-                    <div
-                      className="h-full rounded-lg bg-gradient-to-r from-emerald-500/60 to-emerald-500/30 transition-all duration-700"
-                      style={{ width: `${(pref.weight / maxPrefWeight) * 100}%` }}
-                    />
-                  </div>
-                  <span className="text-[12px] text-white/30 w-10 font-mono">{pref.weight}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-white/20 text-center py-8">
-              Interact with movies to build your preference profile
-            </p>
-          )}
-        </div>
+
       </div>
 
-      {/* Activity timeline */}
-      {timeline.length > 0 && (
-        <div className="glass-card rounded-xl p-6 mb-10">
-          <div className="flex items-center gap-2 mb-5">
-            <Clock className="w-4 h-4 text-gold" />
-            <h2 className="text-lg font-bold font-display">Activity (Last 30 Days)</h2>
-          </div>
-          <div className="flex items-end gap-1 h-32">
-            {timeline.map((day: any) => {
-              const maxCount = Math.max(...timeline.map((d: any) => d.count), 1);
-              const height = (day.count / maxCount) * 100;
-              return (
-                <div
-                  key={day.date}
-                  className="flex-1 group relative"
-                  title={`${day.date}: ${day.count} interactions`}
-                >
-                  <div
-                    className="w-full bg-gradient-to-t from-gold/50 to-gold/20 rounded-t transition-all hover:from-gold/70 hover:to-gold/40"
-                    style={{ height: `${Math.max(height, 4)}%` }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex justify-between text-[10px] text-white/15 mt-2">
-            <span>{timeline[0]?.date}</span>
-            <span>{timeline[timeline.length - 1]?.date}</span>
-          </div>
-        </div>
-      )}
 
-      {/* Recent activity */}
+      {/* Recent activity as carousel (views first) */}
       {recent.length > 0 && (
-        <div className="glass-card rounded-xl p-6">
-          <div className="flex items-center gap-2 mb-5">
-            <Sparkles className="w-4 h-4 text-gold" />
-            <h2 className="text-lg font-bold font-display">Recent Activity</h2>
-          </div>
-          <div className="space-y-2">
-            {recent.map((item: any, i: number) => (
-              <div
-                key={i}
-                className="flex items-center justify-between p-3 rounded-lg bg-white/[0.02] border border-white/[0.04]"
-              >
-                <div className="flex items-center gap-3">
-                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-md ${
-                    item.interaction_type === "like" ? "bg-emerald-500/15 text-emerald-400" :
-                    item.interaction_type === "dislike" ? "bg-red-500/15 text-red-400" :
-                    item.interaction_type === "watched" ? "bg-blue-500/15 text-blue-400" :
-                    "bg-white/5 text-white/40"
-                  }`}>
-                    {item.interaction_type}
-                  </span>
-                  <span className="text-sm text-white/70">{item.movie_title}</span>
-                </div>
-                <span className="text-[11px] text-white/20">
-                  {new Date(item.created_at).toLocaleDateString()}
-                </span>
-              </div>
-            ))}
-          </div>
+        <div className="px-6 md:px-10 lg:px-20">
+          <MovieCarousel
+            title="Recent Activity"
+            subtitle="Your latest unique movie views"
+            icon={<Clock className="w-4 h-4 text-gold" />}
+            movies={Array.from(new Map<number, any>(recent
+              .filter((r: any) => r.interaction_type === "view")
+              .map((r: any) => [r.movie_tmdb_id as number, r] as [number, any])
+              .reverse()
+            ).values()).map((r: any) => ({
+              id: r.id,
+              tmdb_id: r.movie_tmdb_id,
+              title: r.movie_title,
+              poster_url: r.poster_url || (r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : null),
+              poster_url_small: r.poster_url || (r.poster_path ? `https://image.tmdb.org/t/p/w185${r.poster_path}` : null),
+              overview: "",
+              release_date: "",
+              year: null,
+              vote_average: 0,
+              vote_count: 0,
+              popularity: 0,
+              genres: [],
+              runtime: null,
+            }))}
+          />
         </div>
       )}
 
       {/* Empty state */}
       {summary.total_interactions === 0 && (
-        <div className="text-center py-16 glass-card rounded-2xl">
-          <BarChart3 className="w-10 h-10 text-gold/20 mx-auto mb-4" />
-          <h3 className="text-xl font-bold font-display mb-2">No activity yet</h3>
-          <p className="text-sm text-white/30 mb-6 max-w-sm mx-auto">
-            Start exploring movies, liking your favorites, and building your watchlist to see your stats here.
-          </p>
-          <Link
-            href="/mood"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-gold to-gold-dim text-surface-0 font-semibold text-sm"
-          >
-            <Sparkles className="w-4 h-4" /> Pick a Mood
-          </Link>
+        <div className="px-6 md:px-10 lg:px-20 mt-10">
+          <div className="text-center py-16 glass-card rounded-2xl">
+            <BarChart3 className="w-10 h-10 text-gold/20 mx-auto mb-4" />
+            <h3 className="text-xl font-bold font-display mb-2">No activity yet</h3>
+            <p className="text-sm text-white/30 mb-6 max-w-sm mx-auto">
+              Start exploring movies, liking your favorites, and building your watchlist to see your stats here.
+            </p>
+            <Link
+              href="/mood"
+              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-gold to-gold-dim text-surface-0 font-semibold text-sm"
+            >
+              <Sparkles className="w-4 h-4" /> Pick a Mood
+            </Link>
+          </div>
         </div>
       )}
     </div>
