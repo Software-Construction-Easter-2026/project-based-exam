@@ -4,16 +4,20 @@ from rest_framework.decorators import api_view, permission_classes, action
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 
-from .models import UserMovieInteraction, UserGenrePreference, Watchlist
+from .models import UserMovieInteraction, UserGenrePreference, Watchlist, Collection
 from .serializers import (
     UserMovieInteractionSerializer,
     UserGenrePreferenceSerializer,
     WatchlistSerializer,
+    CollectionSerializer,
+    CollectionCompactSerializer,
 )
 from .services.engine import RecommendationEngine
 from movies.serializers import TMDBMovieSerializer
+from movies.services.tmdb_service import TMDBService
 
 engine = RecommendationEngine()
+_tmdb = TMDBService()
 
 
 @api_view(["GET"])
@@ -172,3 +176,129 @@ def dashboard_stats(request):
         "activity_timeline": activity_timeline,
         "recent_activity": recent_data,
     })
+
+
+# ---------------------------------------------------------------------------
+# Smart Collections
+# ---------------------------------------------------------------------------
+
+def _build_discover_params(rules):
+    """Convert a list of CollectionRule instances into TMDB discover kwargs."""
+    params: dict = {}
+    genres = []
+    for rule in rules:
+        field, value = rule.field, rule.value
+        if field == "genre":
+            genres.append(value)
+        elif field == "year_min":
+            params["primary_release_date.gte"] = f"{value}-01-01"
+        elif field == "year_max":
+            params["primary_release_date.lte"] = f"{value}-12-31"
+        elif field == "rating_min":
+            params["vote_average.gte"] = float(value)
+            params.setdefault("vote_count.gte", 50)
+        elif field == "rating_max":
+            params["vote_average.lte"] = float(value)
+        elif field == "runtime_min":
+            params["with_runtime.gte"] = int(value)
+        elif field == "runtime_max":
+            params["with_runtime.lte"] = int(value)
+        elif field == "language":
+            params["with_original_language"] = value
+        elif field == "sort_by":
+            params["sort_by"] = value
+    if genres:
+        params["with_genres"] = ",".join(genres)
+    params.setdefault("sort_by", "popularity.desc")
+    return params
+
+
+class CollectionViewSet(viewsets.ModelViewSet):
+    """CRUD for user-created smart collections with auto-populated movies."""
+
+    permission_classes = [IsAuthenticated]
+    pagination_class = None
+
+    def get_serializer_class(self):
+        if self.action == "list":
+            return CollectionCompactSerializer
+        return CollectionSerializer
+
+    def get_queryset(self):
+        return Collection.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    @action(detail=True, methods=["get"])
+    def movies(self, request, pk=None):
+        """Return TMDB movies matching this collection's rules."""
+        collection = self.get_object()
+        page = int(request.query_params.get("page", 1))
+        params = _build_discover_params(collection.rules.all())
+        params["page"] = page
+        data = _tmdb.discover_movies(**params)
+        results = data.get("results", [])
+        serializer = TMDBMovieSerializer(results, many=True)
+        return Response({
+            "collection": CollectionCompactSerializer(collection).data,
+            "results": serializer.data,
+            "total_pages": data.get("total_pages", 1),
+            "total_results": data.get("total_results", 0),
+            "page": page,
+        })
+
+    @action(detail=False, methods=["post"], url_path="preview")
+    def preview(self, request):
+        """Preview movies for a set of rules without saving a collection."""
+        rules_data = request.data.get("rules", [])
+        page = int(request.data.get("page", 1))
+
+        class _RuleProxy:
+            def __init__(self, d):
+                self.field = d.get("field", "")
+                self.value = d.get("value", "")
+
+        rule_proxies = [_RuleProxy(r) for r in rules_data]
+        params = _build_discover_params(rule_proxies)
+        params["page"] = page
+        data = _tmdb.discover_movies(**params)
+        results = data.get("results", [])
+        serializer = TMDBMovieSerializer(results, many=True)
+        return Response({
+            "results": serializer.data,
+            "total_pages": data.get("total_pages", 1),
+            "total_results": data.get("total_results", 0),
+            "page": page,
+        })
+
+    @action(detail=True, methods=["get"], permission_classes=[AllowAny], url_path="public")
+    def public_detail(self, request, pk=None):
+        """Allow anyone to view a public collection and its movies."""
+        try:
+            collection = Collection.objects.get(pk=pk, is_public=True)
+        except Collection.DoesNotExist:
+            return Response({"detail": "Not found or not public."}, status=404)
+
+        page = int(request.query_params.get("page", 1))
+        params = _build_discover_params(collection.rules.all())
+        params["page"] = page
+        data = _tmdb.discover_movies(**params)
+        results = data.get("results", [])
+        serializer = TMDBMovieSerializer(results, many=True)
+        return Response({
+            "collection": CollectionSerializer(collection).data,
+            "results": serializer.data,
+            "total_pages": data.get("total_pages", 1),
+            "total_results": data.get("total_results", 0),
+            "page": page,
+        })
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_collections(request):
+    """List all public collections from all users."""
+    qs = Collection.objects.filter(is_public=True).select_related("user")
+    serializer = CollectionCompactSerializer(qs, many=True)
+    return Response(serializer.data)
