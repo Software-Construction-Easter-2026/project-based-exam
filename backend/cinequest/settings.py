@@ -9,7 +9,7 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = 'django-insecure-hardcoded-key-change-me-please-12345'
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "django-insecure-hardcoded-key-change-me-please-12345")
 
 DEBUG = os.environ.get('DEBUG', 'True').lower() == 'true'
 
@@ -26,13 +26,14 @@ INSTALLED_APPS = [
     "rest_framework_simplejwt",
     "corsheaders",
     "django_filters",
-    "movie.apps.MoviesConfig",
+    "movies.apps.MoviesConfig",
     "recommendations.apps.RecommendationsConfig",
     "users.apps.UsersConfig",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -93,7 +94,17 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "100/hour", "user": "1000/hour"},
+    # Local dev (prefetch + Strict Mode) burns through 100/h fast; override with env in production.
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": os.environ.get(
+            "API_THROTTLE_ANON",
+            "6000/hour" if DEBUG else "100/hour",
+        ),
+        "user": os.environ.get(
+            "API_THROTTLE_USER",
+            "12000/hour" if DEBUG else "1000/hour",
+        ),
+    },
 }
 
 SIMPLE_JWT = {
