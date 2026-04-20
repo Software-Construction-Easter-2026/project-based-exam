@@ -8,9 +8,18 @@ import type {
   User,
   GenrePreference,
   WatchlistItem,
+  Mood,
+  MoodMoviesResponse,
+  PeopleSearchResult,
+  ComparisonData,
+  DashboardStats,
+  BecauseYouWatchedResponse,
+  UserInteraction,
+  TMDBMovieDetail,
 } from "@/types/movie";
+import { API_BASE_URL } from "@/lib/apiConfig";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+const API_BASE = API_BASE_URL;
 
 // Token Management
 
@@ -42,8 +51,7 @@ export function clearTokens() {
   }
 }
 
-// Fetch Wrappe
-
+/** JSON request helper with bearer auth and refresh-token retry. */
 async function apiFetch<T>(
   endpoint: string,
   options: RequestInit = {}
@@ -120,6 +128,29 @@ export const authAPI = {
       method: "PATCH",
       body: JSON.stringify(data),
     }),
+
+  changePassword: (currentPassword: string, newPassword: string, confirmPassword: string) =>
+    apiFetch<{ detail: string }>("/users/change-password/", {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+        new_password_confirm: confirmPassword,
+      }),
+    }),
+
+  logout: async () => {
+    try {
+      await apiFetch<{ detail: string }>("/users/logout/", {
+        method: "POST",
+        body: JSON.stringify({
+          refresh: typeof window !== "undefined" ? sessionStorage.getItem("cq_refresh") || "" : "",
+        }),
+      });
+    } finally {
+      clearTokens();
+    }
+  },
 };
 
 // Movies API
@@ -141,7 +172,7 @@ export const moviesAPI = {
   topRated: (page = 1) =>
     apiFetch<PaginatedResponse<MovieCompact>>(`/movies/top-rated/?page=${page}`),
 
-  getDetail: (tmdbId: number) => apiFetch<any>(`/movies/tmdb/${tmdbId}/`),
+  getDetail: (tmdbId: number) => apiFetch<TMDBMovieDetail>(`/movies/tmdb/${tmdbId}/`),
 
   getRecommendations: (movieId: number) =>
     apiFetch<MovieCompact[]>(`/movies/list/${movieId}/recommendations/`),
@@ -152,10 +183,10 @@ export const moviesAPI = {
   getWikipedia: (movieId: number) =>
     apiFetch<{ summary: string; url: string }>(`/movies/list/${movieId}/wikipedia/`),
 
-  getMoods: () => apiFetch<any[]>("/movies/moods/"),
+  getMoods: () => apiFetch<Mood[]>("/movies/moods/"),
 
   getMoodMovies: (slug: string, page = 1) =>
-    apiFetch<any>(`/movies/moods/${slug}/?page=${page}`),
+    apiFetch<MoodMoviesResponse>(`/movies/moods/${slug}/?page=${page}`),
 
   discover: (params: Record<string, string | number>) => {
     const qs = new URLSearchParams();
@@ -166,7 +197,7 @@ export const moviesAPI = {
   },
 
   compare: (id1: number, id2: number) =>
-    apiFetch<{ movies: any[] }>(`/movies/compare/?ids=${id1},${id2}`),
+    apiFetch<ComparisonData>(`/movies/compare/?ids=${id1},${id2}`),
 };
 
 // Genres API
@@ -184,7 +215,7 @@ export const genresAPI = {
 
 export const peopleAPI = {
   search: (query: string) =>
-    apiFetch<any>(`/movies/people/search/?q=${encodeURIComponent(query)}`),
+    apiFetch<PeopleSearchResult>(`/movies/people/search/?q=${encodeURIComponent(query)}`),
 
   getDetail: (id: number) => apiFetch<Person>(`/movies/people/${id}/`),
 
@@ -198,7 +229,7 @@ export const recommendationsAPI = {
     apiFetch<PaginatedResponse<MovieCompact>>(`/recommendations/for-you/?page=${page}`),
 
   becauseYouWatched: () =>
-    apiFetch<Record<string, MovieCompact[]>>("/recommendations/because-you-watched/"),
+    apiFetch<BecauseYouWatchedResponse>("/recommendations/because-you-watched/"),
 
   getPreferences: () =>
     apiFetch<GenrePreference[]>("/recommendations/preferences/"),
@@ -206,6 +237,7 @@ export const recommendationsAPI = {
   trackInteraction: (data: {
     movie_tmdb_id: number;
     movie_title: string;
+    poster_path?: string;
     interaction_type: string;
     genre_ids?: number[];
     rating?: number;
@@ -235,5 +267,8 @@ export const recommendationsAPI = {
   removeFromWatchlist: (id: number) =>
     apiFetch(`/recommendations/watchlist/${id}/`, { method: "DELETE" }),
 
-  getDashboard: () => apiFetch<any>("/recommendations/dashboard/"),
+  getDashboard: () => apiFetch<DashboardStats>("/recommendations/dashboard/"),
+
+  getPublicWrapped: (token: string) =>
+    apiFetch<any>(`/recommendations/wrapped/${token}/`),
 };
