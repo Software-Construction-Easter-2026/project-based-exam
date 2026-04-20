@@ -106,10 +106,20 @@ export const authAPI = {
     return tokens;
   },
 
-  register: async (username: string, email: string, password: string) => {
+  register: async (
+    username: string,
+    email: string,
+    password: string,
+    passwordConfirm: string
+  ) => {
     return apiFetch<User>("/users/register/", {
       method: "POST",
-      body: JSON.stringify({ username, email, password, password_confirm: password }),
+      body: JSON.stringify({
+        username,
+        email,
+        password,
+        password_confirm: passwordConfirm,
+      }),
     });
   },
 
@@ -167,6 +177,9 @@ export const moviesAPI = {
 
   compare: (id1: number, id2: number) =>
     apiFetch<{ movies: any[] }>(`/movies/compare/?ids=${id1},${id2}`),
+
+  getTimeCapsule: (year: number) =>
+    apiFetch<any>(`/movies/time-machine/?year=${year}`),
 };
 
 // Genres API
