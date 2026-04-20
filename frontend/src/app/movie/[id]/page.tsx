@@ -10,47 +10,25 @@ import {
   BookmarkCheck, Heart, Sparkles, ChevronRight,
 } from "lucide-react";
 import MovieCarousel from "@/components/MovieCarousel";
-import MovieCard from "@/components/MovieCard";
 import { moviesAPI } from "@/lib/api";
+import { fetchTmdbMovieBundle } from "@/lib/tmdbMovieRaw";
+import {
+  getLikedMovies,
+  saveLikedMovies,
+  getWatchlist,
+  saveWatchlist,
+} from "@/lib/localPreferences";
 import {
   posterUrl, backdropUrl, formatRuntime, formatCurrency,
-  formatDate, ratingColor,
+  ratingColor,
 } from "@/lib/utils";
-import type { MovieCompact } from "@/types/movie";
-
-function getLikedMovies(): any[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem("cq_liked") || "[]");
-  } catch {
-    return [];
-  }
-}
-
-function saveLikedMovies(movies: any[]) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem("cq_liked", JSON.stringify(movies));
-}
-
-function getWatchlist(): any[] {
-  if (typeof window === "undefined") return [];
-  try {
-    return JSON.parse(localStorage.getItem("cq_watchlist") || "[]");
-  } catch {
-    return [];
-  }
-}
-
-function saveWatchlist(movies: any[]) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem("cq_watchlist", JSON.stringify(movies));
-}
+import type { MovieCompact, LocalLikedMovie, LocalWatchlistItem, TMDBMovieDetail } from "@/types/movie";
 
 export default function MovieDetailPage() {
   const params = useParams();
   const tmdbId = Number(params.id);
 
-  const [movie, setMovie] = useState<any>(null);
+  const [movie, setMovie] = useState<TMDBMovieDetail | null>(null);
   const [recommendations, setRecommendations] = useState<MovieCompact[]>([]);
   const [similarMovies, setSimilarMovies] = useState<MovieCompact[]>([]);
   const [likedRecs, setLikedRecs] = useState<MovieCompact[]>([]);
@@ -67,11 +45,11 @@ export default function MovieDetailPage() {
     if (!tmdbId) return;
     const liked = getLikedMovies();
     const watchlist = getWatchlist();
-    const likedEntry = liked.find((m: any) => m.id === tmdbId);
+    const likedEntry = liked.find((m) => m.id === tmdbId);
     setIsLiked(likedEntry?.type === "like");
     setIsDisliked(likedEntry?.type === "dislike");
-    setIsBookmarked(watchlist.some((m: any) => m.id === tmdbId));
-    setLikeCount(liked.filter((m: any) => m.type === "like").length);
+    setIsBookmarked(watchlist.some((m) => m.id === tmdbId));
+    setLikeCount(liked.filter((m) => m.type === "like").length);
   }, [tmdbId]);
 
   // Fetching movie data plus recommendations
@@ -83,15 +61,12 @@ export default function MovieDetailPage() {
       try {
         const data = await moviesAPI.getDetail(tmdbId);
         setMovie(data);
-        const recData = await fetch(
-          `${process.env.NEXT_PUBLIC_API_URL}/movies/tmdb/${tmdbId}/`
-        ).then(r => r.json());
-
-        const recs = recData?.recommendations?.results || [];
+        const recData = await fetchTmdbMovieBundle(tmdbId);
+        const recBlock = recData.recommendations as { results?: MovieCompact[] } | undefined;
+        const simBlock = recData.similar as { results?: MovieCompact[] } | undefined;
+        const recs = recBlock?.results ?? [];
         setRecommendations(recs.slice(0, 15));
-
-        // Similar movies
-        const similar = recData?.similar?.results || [];
+        const similar = simBlock?.results ?? [];
         setSimilarMovies(similar.slice(0, 15));
 
         // "Because you liked" - get recs from liked movies
@@ -107,16 +82,14 @@ export default function MovieDetailPage() {
 
   // Fetch recommendations based on locally liked movies
   async function fetchLikedRecommendations() {
-    const liked = getLikedMovies().filter((m: any) => m.type === "like");
+    const liked = getLikedMovies().filter((m) => m.type === "like");
     if (liked.length === 0) return;
 
     try {
-      // Take a random liked movie and get its recommendations
       const randomLiked = liked[Math.floor(Math.random() * liked.length)];
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}/movies/tmdb/${randomLiked.id}/`
-      ).then(r => r.json());
-      const recs = res?.recommendations?.results || [];
+      const res = await fetchTmdbMovieBundle(randomLiked.id);
+      const recBlock = res.recommendations as { results?: MovieCompact[] } | undefined;
+      const recs = recBlock?.results ?? [];
       setLikedRecs(recs.slice(0, 10));
     } catch {
       // Silently fail
@@ -126,7 +99,7 @@ export default function MovieDetailPage() {
   // Like / Dislike / Bookmark handlers
   const handleLike = useCallback(() => {
     const liked = getLikedMovies();
-    const filtered = liked.filter((m: any) => m.id !== tmdbId);
+    const filtered = liked.filter((m) => m.id !== tmdbId);
 
     if (isLiked) {
       // Unlike
@@ -135,15 +108,15 @@ export default function MovieDetailPage() {
       setLikeCount((c) => c - 1);
     } else {
       // Like
-      filtered.push({
+      const newLike: LocalLikedMovie = {
         id: tmdbId,
         title: movie?.title || "",
-        poster_path: movie?.poster_path || "",
+        poster_url: movie?.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : "",
         type: "like",
-        genres: (movie?.genres || []).map((g: any) => g.id),
+        genres: (movie?.genres || []).map((g) => g.id),
         timestamp: Date.now(),
-      });
-      saveLikedMovies(filtered);
+      };
+      saveLikedMovies([...filtered, newLike]);
       setIsLiked(true);
       setIsDisliked(false);
       setLikeCount((c) => c + 1);
@@ -152,21 +125,21 @@ export default function MovieDetailPage() {
 
   const handleDislike = useCallback(() => {
     const liked = getLikedMovies();
-    const filtered = liked.filter((m: any) => m.id !== tmdbId);
+    const filtered = liked.filter((m) => m.id !== tmdbId);
 
     if (isDisliked) {
       saveLikedMovies(filtered);
       setIsDisliked(false);
     } else {
-      filtered.push({
+      const newDislike: LocalLikedMovie = {
         id: tmdbId,
         title: movie?.title || "",
-        poster_path: movie?.poster_path || "",
+        poster_url: movie?.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : "",
         type: "dislike",
-        genres: (movie?.genres || []).map((g: any) => g.id),
+        genres: (movie?.genres || []).map((g) => g.id),
         timestamp: Date.now(),
-      });
-      saveLikedMovies(filtered);
+      };
+      saveLikedMovies([...filtered, newDislike]);
       setIsDisliked(true);
       setIsLiked(false);
     }
@@ -176,16 +149,16 @@ export default function MovieDetailPage() {
     const watchlist = getWatchlist();
 
     if (isBookmarked) {
-      saveWatchlist(watchlist.filter((m: any) => m.id !== tmdbId));
+      saveWatchlist(watchlist.filter((m) => m.id !== tmdbId));
       setIsBookmarked(false);
     } else {
-      watchlist.push({
+      const newBookmark: LocalWatchlistItem = {
         id: tmdbId,
         title: movie?.title || "",
-        poster_path: movie?.poster_path || "",
+        poster_url: movie?.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : "",
         timestamp: Date.now(),
-      });
-      saveWatchlist(watchlist);
+      };
+      saveWatchlist([...watchlist, newBookmark]);
       setIsBookmarked(true);
     }
   }, [tmdbId, isBookmarked, movie]);
@@ -227,17 +200,17 @@ export default function MovieDetailPage() {
   const revenue = movie.revenue || 0;
   const homepage = movie.homepage || "";
   const genres = movie.genres || [];
-  const bgUrl = backdropUrl(movie.backdrop_path);
-  const imgUrl = posterUrl(movie.poster_path);
+  const bgUrl = backdropUrl(movie?.backdrop_path);
+  const imgUrl = posterUrl(movie?.poster_path);
 
-  const credits = movie.credits || {};
+  const credits = movie?.credits || { cast: [], crew: [] };
   const cast = (credits.cast || []).slice(0, 10);
-  const directors = (credits.crew || []).filter((c: any) => c.job === "Director");
+  const directors = (credits.crew || []).filter((c) => c.job === "Director");
 
-  const videos = movie.videos?.results || [];
-  const trailer = videos.find((v: any) => v.site === "YouTube" && v.type === "Trailer");
+  const videos = movie?.videos?.results || [];
+  const trailer = videos.find((v) => v.site === "YouTube" && v.type === "Trailer");
 
-  const providers = movie["watch/providers"]?.results?.US || {};
+  const providers = movie?.["watch/providers"]?.results?.US || {};
   const streamProviders = providers.flatrate || [];
   const rentProviders = providers.rent || [];
   const buyProviders = providers.buy || [];
