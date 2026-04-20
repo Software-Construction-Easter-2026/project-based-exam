@@ -1,9 +1,10 @@
 import logging
 from typing import Optional
+from urllib.parse import quote as url_quote
+
 from django.conf import settings
 from django.core.cache import cache
 from django.utils.text import slugify
-
 import requests
 
 logger = logging.getLogger(__name__)
@@ -264,9 +265,7 @@ class WikipediaService:
     @staticmethod
     def get_movie_summary(title: str, year: Optional[int] = None) -> dict:
         """getting  Wikipedia summary for a movie."""
-        search_title = f"{title} (film)" if year else f"{title} (film)"
-        if year:
-            search_title = f"{title} ({year} film)"
+        search_title = f"{title} ({year} film)" if year else f"{title} (film)"
 
         cache_key = f"wiki:{search_title}"
         cached = cache.get(cache_key)
@@ -274,12 +273,11 @@ class WikipediaService:
             return cached
 
         try:
-            url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{requests.utils.quote(search_title)}"
+            url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{url_quote(search_title, safe='')}"
             response = requests.get(url, timeout=5)
 
             if response.status_code == 404 and year:
-                # Fallback without year
-                url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{requests.utils.quote(f'{title} (film)')}"
+                url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{url_quote(f'{title} (film)', safe='')}"
                 response = requests.get(url, timeout=5)
 
             if response.status_code == 200:
